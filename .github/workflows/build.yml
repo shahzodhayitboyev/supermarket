@@ -1,0 +1,220 @@
+name: Build Supermarket
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.3"
+  GODOT_RELEASE: "stable"
+
+jobs:
+  # ---------------------------------------------------------------- Windows
+  windows:
+    name: Windows (x64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot va export shablonlarini o'rnatish
+        run: |
+          set -e
+          V="${GODOT_VERSION}-${GODOT_RELEASE}"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          unzip -q godot.zip && sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
+          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
+          unzip -q tpl.tpz -d tpl && mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/
+      - name: Import va export
+        run: |
+          mkdir -p build/windows
+          godot --headless --import || true
+          godot --headless --export-release "Windows" build/windows/Supermarket.exe
+          test -f build/windows/Supermarket.exe
+      - name: Zip
+        run: cd build/windows && zip -9 ../Supermarket-windows-x64.zip Supermarket.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Supermarket-windows-x64
+          path: build/Supermarket-windows-x64.zip
+
+  # ---------------------------------------------------------------- Linux universal
+  linux:
+    name: Linux (universal x86_64 + arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot va export shablonlarini o'rnatish
+        run: |
+          set -e
+          V="${GODOT_VERSION}-${GODOT_RELEASE}"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          unzip -q godot.zip && sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
+          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
+          unzip -q tpl.tpz -d tpl && mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/
+      - name: Import va export
+        run: |
+          mkdir -p build/linux
+          godot --headless --import || true
+          godot --headless --export-release "Linux x86_64" build/linux/Supermarket.x86_64
+          godot --headless --export-release "Linux arm64" build/linux/Supermarket.arm64
+          test -f build/linux/Supermarket.x86_64 && test -f build/linux/Supermarket.arm64
+      - name: Paketlash
+        run: |
+          mkdir -p pkg/Supermarket-linux
+          cp build/linux/Supermarket.x86_64 build/linux/Supermarket.arm64 build/linux/Supermarket.pck pkg/Supermarket-linux/
+          cp run.sh pkg/Supermarket-linux/run.sh
+          chmod +x pkg/Supermarket-linux/*
+          tar -C pkg -czf build/Supermarket-linux-universal.tar.gz Supermarket-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Supermarket-linux-universal
+          path: build/Supermarket-linux-universal.tar.gz
+
+  # ---------------------------------------------------------------- Android
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools build-tools;34.0.0 platforms;android-34"
+      - name: Godot va export shablonlarini o'rnatish
+        run: |
+          set -e
+          V="${GODOT_VERSION}-${GODOT_RELEASE}"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          unzip -q godot.zip && sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
+          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
+          unzip -q tpl.tpz -d tpl && mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/
+      - name: Keystore (secret bo'lsa shuni, bo'lmasa yangi yaratiladi)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -e
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=${KS_ALIAS:-supermarket}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/release.keystore" -alias supermarket \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android \
+              -dname "CN=Supermarket,O=Supermarket,C=UZ"
+            echo "KS_PASS=android" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=supermarket" >> "$GITHUB_ENV"
+          fi
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          # debug keystore (Godot tahrirlovchi sozlamasi uchun)
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$RUNNER_TEMP/debug.keystore" \
+            -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+      - name: Godot Android sozlamalari
+        run: |
+          set -e
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${RUNNER_TEMP}/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/force_system_user = false
+          export/android/shutdown_adb_on_exit = true
+          EOF
+          sed -i 's/^ *//' ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+          cat ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+      - name: Import va export
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ env.KS_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ env.KS_PASS }}
+        run: |
+          mkdir -p build/android
+          godot --headless --import || true
+          godot --headless --export-release "Android armv7+arm64" build/android/Supermarket-android-v7a-v8a.apk
+          godot --headless --export-release "Android x86_64" build/android/Supermarket-android-x86_64.apk
+          ls -la build/android
+          test -f build/android/Supermarket-android-v7a-v8a.apk && test -f build/android/Supermarket-android-x86_64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Supermarket-android-v7a-v8a
+          path: build/android/Supermarket-android-v7a-v8a.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Supermarket-android-x86_64
+          path: build/android/Supermarket-android-x86_64.apk
+
+  # ---------------------------------------------------------------- iOS
+  ios:
+    name: iOS (.ipa, imzosiz)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot va export shablonlarini o'rnatish
+        run: |
+          set -e
+          V="${GODOT_VERSION}-${GODOT_RELEASE}"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_macos.universal.zip"
+          unzip -q godot.zip
+          sudo mv Godot.app /Applications/Godot.app
+          sudo ln -sf /Applications/Godot.app/Contents/MacOS/Godot /usr/local/bin/godot
+          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          T="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
+          mkdir -p "$T"
+          unzip -q tpl.tpz -d tpl && mv tpl/templates/* "$T/"
+      - name: Xcode loyihasini export qilish
+        run: |
+          mkdir -p build/ios
+          godot --headless --import || true
+          godot --headless --export-release "iOS" build/ios/Supermarket.ipa
+          ls build/ios
+      - name: Imzosiz arxiv va .ipa
+        run: |
+          set -e
+          cd build/ios
+          xcodebuild archive \
+            -project Supermarket.xcodeproj \
+            -scheme Supermarket \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath Supermarket.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" PROVISIONING_PROFILE_SPECIFIER="" \
+            ENABLE_BITCODE=NO
+          rm -rf Payload && mkdir Payload
+          cp -R Supermarket.xcarchive/Products/Applications/*.app Payload/
+          zip -qry Supermarket-ios-unsigned.ipa Payload
+          ls -la Supermarket-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Supermarket-ios-unsigned-ipa
+          path: build/ios/Supermarket-ios-unsigned.ipa
+
+  # ---------------------------------------------------------------- Release (v* tegi)
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
