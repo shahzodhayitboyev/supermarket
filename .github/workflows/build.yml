@@ -22,9 +22,9 @@ jobs:
         run: |
           set -e
           V="${GODOT_VERSION}-${GODOT_RELEASE}"
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
           unzip -q godot.zip && sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
-          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
           mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
           unzip -q tpl.tpz -d tpl && mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/
       - name: Import va export
@@ -50,9 +50,9 @@ jobs:
         run: |
           set -e
           V="${GODOT_VERSION}-${GODOT_RELEASE}"
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
           unzip -q godot.zip && sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
-          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
           mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
           unzip -q tpl.tpz -d tpl && mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/
       - name: Import va export
@@ -92,9 +92,9 @@ jobs:
         run: |
           set -e
           V="${GODOT_VERSION}-${GODOT_RELEASE}"
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
           unzip -q godot.zip && sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
-          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
           mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}
           unzip -q tpl.tpz -d tpl && mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}/
       - name: Keystore (secret bo'lsa shuni, bo'lmasa yangi yaratiladi)
@@ -167,11 +167,11 @@ jobs:
         run: |
           set -e
           V="${GODOT_VERSION}-${GODOT_RELEASE}"
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_macos.universal.zip"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o godot.zip "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_macos.universal.zip"
           unzip -q godot.zip
           sudo mv Godot.app /Applications/Godot.app
           sudo ln -sf /Applications/Godot.app/Contents/MacOS/Godot /usr/local/bin/godot
-          curl -fsSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 -o tpl.tpz "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
           T="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
           mkdir -p "$T"
           unzip -q tpl.tpz -d tpl && mv tpl/templates/* "$T/"
