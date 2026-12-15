@@ -28,6 +28,7 @@ func setup(g, outfit: int) -> void:
 	model = Character3D.new()
 	add_child(model)
 	model.setup(outfit)
+	model.cull_offscreen = true
 	speed = randf_range(1.25, 1.7)
 	var ids := [0, 1, 2, 3, 4, 5, 6, 7]
 	ids.shuffle()

@@ -18,6 +18,7 @@ func init(outfit: int, label := "") -> void:
 	model = Character3D.new()
 	add_child(model)
 	model.setup(outfit)
+	model.cull_offscreen = true
 	hold = Node3D.new()
 	model.add_child(hold)
 	if label != "":

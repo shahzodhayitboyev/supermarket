@@ -15,6 +15,7 @@ var art: TextureRect
 var hits := {}
 var overlay: Control
 var new_game := false
+var soc_btn: Button
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -39,8 +40,25 @@ func _ready() -> void:
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(overlay)
+	soc_btn = _button("Reyting va Klan", _open_social, 24)
+	soc_btn.custom_minimum_size = Vector2(300, 64)
+	var sbn := StyleBoxFlat.new()
+	sbn.bg_color = Color(0.85, 0.6, 0.1, 0.95)
+	sbn.set_corner_radius_all(18)
+	sbn.set_content_margin_all(10)
+	soc_btn.add_theme_stylebox_override("normal", sbn)
+	var sbh := sbn.duplicate() as StyleBoxFlat
+	sbh.bg_color = Color(1.0, 0.72, 0.2, 1.0)
+	soc_btn.add_theme_stylebox_override("hover", sbh)
+	soc_btn.add_theme_stylebox_override("pressed", sbh)
+	soc_btn.add_theme_color_override("font_color", Color(0.1, 0.07, 0.0))
+	add_child(soc_btn)
+	soc_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
 	resized.connect(_layout)
 	_layout()
+	FB.auth_lost.connect(_show_login)
+	if not FB.logged_in():
+		_show_login()
 	if Net.notice != "":
 		var n: String = Net.notice
 		Net.notice = ""
@@ -78,7 +96,16 @@ func _hit_button(key: String) -> Button:
 	add_child(b)
 	return b
 
+func _show_login() -> void:
+	close_popup()
+	var lg := Login.new()
+	lg.done.connect(close_popup)
+	overlay.add_child(lg)
+
 func _on_hit(key: String) -> void:
+	if (key == "davom" or key == "yangi") and not FB.logged_in():
+		_show_login()
+		return
 	match key:
 		"davom":
 			new_game = false
@@ -163,6 +190,15 @@ func _start_solo() -> void:
 	Net.new_game = new_game
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
+func _open_social() -> void:
+	if not FB.logged_in():
+		_show_login()
+		return
+	close_popup()
+	var sc := Social.new()
+	sc.closed.connect(close_popup)
+	overlay.add_child(sc)
+
 func _open_lobby() -> void:
 	close_popup()
 	var lb := Lobby.new()
@@ -190,7 +226,12 @@ func _settings() -> void:
 	sl.custom_minimum_size = Vector2(0, 36)
 	sl.value_changed.connect(_on_volume_changed)
 	v.add_child(sl)
+	v.add_child(_label("Akkaunt: %s" % (FB.login_name if FB.login_name != "" else "-"), 18, Color(0.7, 1, 0.8)))
+	v.add_child(_button("Akkauntdan chiqish", _logout, 18))
 	v.add_child(_button("Saqlash va yopish", _save_settings_close))
+
+func _logout() -> void:
+	FB.logout()
 
 func _on_name_changed(t: String) -> void:
 	var n := t.strip_edges()
@@ -201,12 +242,14 @@ func _on_volume_changed(x: float) -> void:
 	Net.apply_volume()
 
 func _save_settings_close() -> void:
-	Net.save_settings()
+	Net.save_settings()   # ism o'zgarsa Firebase ga ham yuboriladi
 	close_popup()
 
 # ------------------------------------------------ Statistika
 func _stats() -> void:
 	var v := open_popup("Statistika")
+	v.add_child(_label("Daraja (lvl): %d   (XP %d/%d)" % [Prog.level, Prog.xp, Prog.xp_need(Prog.level)], 24, Color(0.6, 1, 0.8)))
+	v.add_child(_label("Reyting balli: %d" % Prog.score(), 22))
 	var money := 0
 	var served := 0
 	var rating := 0.0

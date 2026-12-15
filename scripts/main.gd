@@ -45,6 +45,7 @@ var client_pending := 0
 var client_queue := 0
 var net_t := 0.0
 var snap_t := 0.0
+var upgrades: Array = [0, 0, 0]   # do'kon yaxshilashlari darajasi
 
 func _ready() -> void:
 	randomize()
@@ -58,12 +59,18 @@ func _ready() -> void:
 		stock.append(10)
 	if not is_client:
 		_load_game()
+		Prog.set_stars(rating)
 	_build_world()
 	_build_props()
 	player = Player.new()
 	add_child(player)
 	var start_idx := Net.my_index() if net_on else 0
-	player.position = Vector3(-2.2 + 0.6 * start_idx, 0.0, 1.2)
+	if start_idx == 0:
+		player.position = Vector3(-2.2, 0.0, 1.2)
+	else:
+		var k := start_idx - 1
+		player.position = Vector3(-1.2 + 0.6 * (k % 5), 0.0, 1.9 + 0.5 * (k / 5))
+	Prog.leveled_up.connect(_on_level_up)
 	player.cam_yaw = 0.0
 	if net_on:
 		player.model.apply_outfit(Net.my_outfit())
@@ -89,6 +96,101 @@ func _ready() -> void:
 		Net.peer_left.connect(_on_peer_left)
 		Net.host_lost.connect(_on_host_lost)
 
+func delivery_time() -> float:
+	return Data.DELIVERY_TIME * (1.0 - 0.12 * float(upgrades[0]))
+
+# XP berish: host o'zining XP sini to'g'ridan-to'g'ri oladi, boshqalarga RPC yuboradi
+func _award(peer: int, n: int) -> void:
+	if peer == 1 or not net_on:
+		Prog.add_xp(n)
+	else:
+		Net.rpc_id(peer, "_cl_xp", n)
+
+func _on_level_up(lv: int) -> void:
+	if ui == null:
+		return
+	if not is_client:
+		money += lv * 5000
+		ui.toast("LEVEL UP! Daraja %d  (+%s mukofot)" % [lv, Data.money(lv * 5000)], Color(1, 0.9, 0.3), 4.0)
+	else:
+		ui.toast("LEVEL UP! Daraja %d" % lv, Color(1, 0.9, 0.3), 4.0)
+	sfx("cash")
+
+func _exit_tree() -> void:
+	if Prog.leveled_up.is_connected(_on_level_up):
+		Prog.leveled_up.disconnect(_on_level_up)
+
+# ---------------- Klan yordami (scripts/aid.gd bilan ishlaydi)
+func aid_pay(amount: int) -> void:
+	money = maxi(0, money - amount)
+	sfx("cash")
+	_save_game()
+
+func aid_refund(amount: int) -> void:
+	money += amount
+	_save_game()
+
+func aid_reward(bonus: int, xp: int) -> void:
+	money += bonus
+	Prog.add_xp(xp)
+	_save_game()
+
+func aid_deliver(p: int, n: int) -> void:
+	orders.append({"p": p, "n": n, "t": 3.0})
+	if ui != null and ui.order_panel.visible:
+		ui._refresh_order()
+
+# ---------------- ADMIN (faqat admin email bilan kirgan akkaunt)
+func admin_money(n: int) -> void:
+	if not FB.is_admin() or is_client:
+		return
+	money = maxi(0, money + n)
+	sfx("cash")
+	_save_game()
+
+func admin_stock(p: int, q: int) -> void:
+	if not FB.is_admin() or is_client or p < 0 or p >= stock.size():
+		return
+	stock[p] = maxi(0, stock[p] + q)
+	_refresh_labels()
+	sfx("pop")
+	_save_game()
+
+func admin_boxes(p: int, n: int) -> void:
+	if not FB.is_admin() or is_client:
+		return
+	aid_deliver(p, n)
+
+func buy_upgrade(i: int) -> void:
+	if is_client:
+		Net.rpc_id(1, "_srv_upgrade", i)
+		return
+	_do_upgrade(1, i)
+
+func net_upgrade(peer: int, i: int) -> void:
+	_do_upgrade(peer, i)
+
+func _do_upgrade(peer: int, i: int) -> void:
+	if i < 0 or i >= Data.UPGRADES.size():
+		return
+	var lv: int = int(upgrades[i])
+	if lv >= int(Data.UPGRADES[i]["max"]):
+		_toast_peer(peer, "Bu yaxshilash maksimal darajada!", Color(1, 0.8, 0.4))
+		return
+	var cost := Data.upgrade_cost(i, lv)
+	if money < cost:
+		_toast_peer(peer, "Pul yetmaydi! Kerak: %s" % Data.money(cost), Color(1, 0.5, 0.4))
+		sfx("error")
+		return
+	money -= cost
+	upgrades[i] = lv + 1
+	sfx("cash")
+	_toast_all("%s yaxshilandi: %d-daraja" % [Data.UPGRADES[i]["name"], lv + 1], Color(0.6, 1, 0.8), 3.5)
+	_award(peer, 25)
+	_save_game()
+	if ui.order_panel.visible:
+		ui._refresh_order()
+
 func sfx(n: String) -> void:
 	if sfx_players.has(n):
 		sfx_players[n].play()
@@ -100,24 +202,36 @@ func _build_world() -> void:
 	env.background_color = Color(0.55, 0.75, 0.95)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(1, 1, 1)
-	env.ambient_light_energy = 0.75
+	env.ambient_light_energy = 0.5
+	# Ranglar oqarib ketmasligi uchun: yorug'lik kamaytirildi, to'yinganlik/kontrast oshirildi
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 0.96
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.3
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-60, 30, 0)
-	sun.light_energy = 0.5
+	sun.light_energy = 0.4
 	add_child(sun)
-	for x in [-2.2, 0.0, 2.2]:
+	# Yengil grafika: 6 ta emas, 4 ta chiroq
+	for x in [-1.8, 1.8]:
 		for z in [-1.3, 1.3]:
 			var ol := OmniLight3D.new()
-			ol.position = Vector3(x, 2.3, z)
-			ol.omni_range = 5.5
-			ol.light_energy = 1.1
+			ol.position = Vector3(x, 2.4, z)
+			ol.omni_range = 6.5
+			ol.light_energy = 0.7
 			add_child(ol)
 	var scn: PackedScene = load("res://models/supermarket/scene.gltf")
 	if scn:
-		add_child(scn.instantiate())
+		var shop := scn.instantiate()
+		add_child(shop)
+		# Uzoqdagi mayda buyumlar (mahsulot, savat va h.k.) chizilmaydi; katta devor/pol doim chiziladi
+		for mi in shop.find_children("*", "MeshInstance3D", true, false):
+			var m: MeshInstance3D = mi
+			if m.get_aabb().size.length() < 3.0:
+				m.visibility_range_end = 9.0
 	# Qattiq jismlar
 	_box_body(Vector3(0, -0.5, 0), Vector3(14, 1.0, 14))
 	_box_body(Vector3(-4.15, 1.5, 0), Vector3(0.3, 3, 8))
@@ -162,12 +276,31 @@ func _mesh_box(size: Vector3, pos: Vector3, mat: Material, parent: Node = null) 
 	(parent if parent != null else self).add_child(mi)
 	return mi
 
+func _floor_ring(pos: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.32
+	cm.bottom_radius = 0.32
+	cm.height = 0.01
+	cm.radial_segments = 24
+	cm.rings = 1
+	mi.mesh = cm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(col.r, col.g, col.b, 0.55)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mi.material_override = m
+	mi.position = pos
+	add_child(mi)
+
 func _label3d(text: String, pos: Vector3, size := 48, billboard := true) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = size
-	l.pixel_size = 0.004
-	l.outline_size = 14
+	l.pixel_size = 0.0025
+	l.outline_size = 12
+	l.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	l.visibility_range_end = 5.0
 	l.position = pos
 	if billboard:
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -198,13 +331,16 @@ func _build_props() -> void:
 	sm.emission = Color(0.1, 0.35, 0.8)
 	_mesh_box(Vector3(0.01, 0.32, 0.52), Vector3(pc.x - 0.225, 1.08, pc.z), sm)
 	_label3d("ZAKAZ KOMPYUTERI", Vector3(pc.x, 1.6, pc.z), 40)
+	# Pol belgilari: qayerda turib amal qilish kerakligi ko'rinadi
+	_floor_ring(Vector3(-3.0, 0.02, 1.95), Color(0.3, 0.6, 1.0))
+	_floor_ring(Vector3(CASHIER_POS.x, 0.02, CASHIER_POS.z), Color(0.3, 0.9, 0.4))
 	# Yetkazib berish zonasi
 	_mesh_box(Vector3(1.4, 0.02, 1.1), Vector3(DELIVERY_POS.x, 0.01, DELIVERY_POS.z), _mat(Color(0.95, 0.8, 0.1), 0.9))
 	_label3d("YETKAZIB BERISH", Vector3(DELIVERY_POS.x, 1.2, DELIVERY_POS.z + 0.5), 40)
 	# Javon yozuvlari
 	for i in range(Data.PRODUCTS.size()):
 		var p: Dictionary = Data.PRODUCTS[i]
-		var l := _label3d("", Vector3(p["gx"], 1.55, p["gz"]), 44)
+		var l := _label3d("", Vector3(p["gx"], 1.45, p["gz"]), 44)
 		gondola_labels.append(l)
 	# Ko'rgazma figurasi (yuborgan "shirt" modeli)
 	var fscn: PackedScene = load("res://models/figure.glb")
@@ -229,8 +365,8 @@ func _refresh_labels() -> void:
 	for i in range(Data.PRODUCTS.size()):
 		var p: Dictionary = Data.PRODUCTS[i]
 		var l: Label3D = gondola_labels[i]
-		l.text = "%s\n%d ta  |  %s" % [p["name"], stock[i], Data.money(p["price"])]
-		l.modulate = Color(1, 0.35, 0.3) if stock[i] <= 0 else (Color(1, 0.9, 0.4) if stock[i] <= 3 else Color(0.8, 1, 0.8))
+		l.text = "%s\n%d ta - %s" % [p["name"], stock[i], Data.money(p["price"])]
+		l.modulate = Color(1, 0.3, 0.25) if stock[i] <= 0 else (Color(1, 0.85, 0.2) if stock[i] <= 3 else Color(0.55, 1, 0.6))
 
 # ------------------------------------------------ Interaktivlar
 func _add_inter(pos: Vector3, r: float, prompt: Callable, act: Callable) -> void:
@@ -307,10 +443,12 @@ func _make_box_node(p: int, n: int) -> Node3D:
 	var l := Label3D.new()
 	l.text = "%s x%d" % [Data.PRODUCTS[p]["name"], n]
 	l.font_size = 40
-	l.pixel_size = 0.004
-	l.outline_size = 12
+	l.pixel_size = 0.0025
+	l.outline_size = 10
+	l.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	l.visibility_range_end = 4.0
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.position = Vector3(0, 0.6, 0)
+	l.position = Vector3(0, 0.5, 0)
 	box.add_child(l)
 	return box
 
@@ -406,6 +544,7 @@ func _finish_place(i: int) -> void:
 	box.queue_free()
 	_refresh_labels()
 	sfx("pop")
+	_award(1, 4)
 	ui.toast("%s javonga qo'yildi (+%d)" % [Data.PRODUCTS[i]["name"], info["n"]], Color(0.7, 1, 0.7))
 
 func place_order(p: int, n: int) -> void:
@@ -416,9 +555,10 @@ func place_order(p: int, n: int) -> void:
 	if money < cost:
 		ui.toast("Pul yetmaydi!", Color(1, 0.5, 0.4))
 		sfx("error")
+		ui.offer_aid(p, n)
 		return
 	money -= cost
-	orders.append({"p": p, "n": n, "t": Data.DELIVERY_TIME})
+	orders.append({"p": p, "n": n, "t": delivery_time()})
 	sfx("cash")
 	ui.toast("Buyurtma qabul qilindi: %s x%d quti" % [Data.PRODUCTS[p]["name"], n], Color(0.7, 0.9, 1))
 	ui._refresh_order()
@@ -460,6 +600,8 @@ func take_from_shelf(p: int, q: int) -> int:
 
 func rate(d: int) -> void:
 	rating = clampf(rating + d * 0.15, 1.0, 5.0)
+	if not is_client:
+		Prog.set_stars(rating)
 
 func customer_gone(c: Customer) -> void:
 	customers.erase(c)
@@ -527,6 +669,7 @@ func _scan() -> void:
 		scan_cubes.append(counter_items[idx])
 	player.model.play("scan", 0.95, {"color": Data.PRODUCTS[p]["color"], "size": Vector3(0.12, 0.12, 0.12)})
 	checkout["scanned"] = idx + 1
+	_award(1, 1)
 	checkout["running"] += Data.PRODUCTS[p]["price"]
 	register_label.text = "KASSA\n%s\n(%d/%d)" % [Data.money(checkout["running"]), checkout["scanned"], checkout["items"].size()]
 	if checkout["scanned"] >= checkout["items"].size():
@@ -568,8 +711,11 @@ func pay_cash(change: int) -> void:
 func _finish(income: int, clean: bool) -> void:
 	var c: Customer = checkout["cust"]
 	money += income
+	if income > 0 and int(upgrades[2]) > 0:
+		money += int(income * 0.08 * float(upgrades[2]))
 	served += 1
 	var happy: bool = clean and not checkout["mistake"]
+	_award(1, 10 if happy else 3)
 	if happy:
 		rate(1)
 		c.say("Rahmat!", 2.5)
@@ -611,8 +757,8 @@ func _process(delta: float) -> void:
 	_process_orders(delta)
 	spawn_t -= delta
 	if spawn_t <= 0.0:
-		spawn_t = randf_range(9.0, 16.0)
-		if customers.size() < 7:
+		spawn_t = randf_range(9.0, 16.0) * (1.0 - 0.1 * float(upgrades[1]))
+		if customers.size() < 7 + int(upgrades[1]):
 			_spawn_customer()
 	if not checkout.is_empty() and checkout["phase"] == "handover":
 		handover_t -= delta
@@ -642,6 +788,8 @@ func _handle_input() -> void:
 	elif Input.is_key_pressed(KEY_ESCAPE):
 		ui.close_order()
 		ui.close_payment()
+		ui.close_aid()
+		ui.close_admin()
 
 # ------------------------------------------------ Saqlash
 func _save_game() -> void:
@@ -649,7 +797,7 @@ func _save_game() -> void:
 		return
 	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"money": money, "stock": stock, "rating": rating, "served": served}))
+		f.store_string(JSON.stringify({"money": money, "stock": stock, "rating": rating, "served": served, "up": upgrades}))
 
 func _load_game() -> void:
 	if not FileAccess.file_exists("user://save.json"):
@@ -662,6 +810,10 @@ func _load_game() -> void:
 		money = int(d.get("money", money))
 		rating = float(d.get("rating", rating))
 		served = int(d.get("served", 0))
+		var up = d.get("up", [])
+		if typeof(up) == TYPE_ARRAY and up.size() == upgrades.size():
+			for ui_i in range(up.size()):
+				upgrades[ui_i] = int(up[ui_i])
 		var s = d.get("stock", [])
 		if typeof(s) == TYPE_ARRAY and s.size() == stock.size():
 			for i in range(s.size()):
@@ -686,6 +838,7 @@ func _toast_peer(peer: int, msg: String, col := Color.WHITE, secs := 2.5) -> voi
 func exit_to_menu() -> void:
 	if not is_client:
 		_save_game()
+	FB.request_profile_sync()
 	Net.leave()
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
@@ -733,6 +886,7 @@ func net_place(peer: int, idx: int) -> void:
 		return
 	stock[idx] += int(c["n"])
 	carried.erase(peer)
+	_award(peer, 4)
 	_refresh_labels()
 	sfx("pop")
 	_toast_peer(peer, "%s javonga qo'yildi (+%d)" % [Data.PRODUCTS[idx]["name"], int(c["n"])], Color(0.7, 1, 0.7))
@@ -760,7 +914,7 @@ func net_order(peer: int, p: int, n: int) -> void:
 		_toast_peer(peer, "Pul yetmaydi!", Color(1, 0.5, 0.4))
 		return
 	money -= cost
-	orders.append({"p": p, "n": n, "t": Data.DELIVERY_TIME})
+	orders.append({"p": p, "n": n, "t": delivery_time()})
 	sfx("cash")
 	_toast_peer(peer, "Buyurtma qabul qilindi: %s x%d quti" % [Data.PRODUCTS[p]["name"], n], Color(0.7, 0.9, 1))
 	if ui.order_panel.visible:
@@ -802,7 +956,7 @@ func _net_build_snapshot() -> Dictionary:
 		var st: Array = remote_state[id]
 		var cr: Dictionary = carried.get(id, {})
 		pl[id] = [st[0], st[1], st[2], st[3], int(cr.get("p", -1)), int(cr.get("n", 0))]
-	return {"m": money, "r": rating, "sv": served, "st": stock, "q": queue.size(), "po": pending_orders(),
+	return {"m": money, "r": rating, "sv": served, "st": stock, "up": upgrades, "q": queue.size(), "po": pending_orders(),
 		"rg": register_label.text, "cs": cs, "bx": bx, "pl": pl}
 
 # ---------------- CLIENT
@@ -836,6 +990,12 @@ func net_apply_snapshot(s: Dictionary) -> void:
 	if sc:
 		_refresh_labels()
 		dirty = true
+	var up = s.get("up", upgrades)
+	if typeof(up) == TYPE_ARRAY and up.size() == upgrades.size():
+		for ui_i in range(up.size()):
+			if int(up[ui_i]) != int(upgrades[ui_i]):
+				upgrades[ui_i] = int(up[ui_i])
+				dirty = true
 	var po := int(s["po"])
 	if po != client_pending:
 		dirty = true

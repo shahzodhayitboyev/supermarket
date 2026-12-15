@@ -1,0 +1,91 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // O'yinchi profili: hamma o'qiydi (reyting uchun), faqat o'zi yozadi
+    match /users/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'level', 'xp', 'stars', 'score', 'clanId', 'clanName'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 20
+        && request.resource.data.level is int && request.resource.data.level >= 1 && request.resource.data.level <= 100000;
+      allow delete: if false;
+    }
+
+    // Klan: bitta klanda 10 tagacha a'zo
+    match /clans/{cid} {
+      allow read: if request.auth != null;
+
+      allow create: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.memberCount == 1
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 20
+        && request.resource.data.score is int;
+
+      allow update: if request.auth != null && (
+        // a'zo klan ballini yangilaydi
+        (request.auth.uid in resource.data.members
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score']))
+        // klanga qo'shilish (10 tadan oshmasin)
+        || (request.resource.data.members.size() <= 10
+          && request.resource.data.members.size() == resource.data.members.size() + 1
+          && request.resource.data.members.hasAll(resource.data.members)
+          && request.auth.uid in request.resource.data.members
+          && request.resource.data.memberCount == request.resource.data.members.size()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberCount', 'score']))
+        // klandan chiqish
+        || (request.auth.uid in resource.data.members
+          && request.resource.data.members.size() == resource.data.members.size() - 1
+          && resource.data.members.hasAll(request.resource.data.members)
+          && !(request.auth.uid in request.resource.data.members)
+          && request.resource.data.memberCount == request.resource.data.members.size()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberCount', 'score', 'ownerUid']))
+      );
+
+      // oxirgi a'zo chiqsa klan o'chadi
+      allow delete: if request.auth != null && resource.data.members == [request.auth.uid];
+
+      // ---- KLAN YORDAMI: klandoshlar bir-biriga tovar so'rovi yuboradi va to'laydi
+      match /aid/{rid} {
+        function isMember() {
+          return request.auth != null
+            && request.auth.uid in get(/databases/$(database)/documents/clans/$(cid)).data.members;
+        }
+
+        allow read: if isMember();
+
+        // so'rov yuborish (faqat o'z nomidan, "open" holatda)
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'p', 'pname', 'n', 'amount', 'status', 'helperUid', 'helperName', 'createdAt', 'paidAt'])
+          && request.resource.data.fromUid == request.auth.uid
+          && request.resource.data.status == 'open'
+          && request.resource.data.p is int && request.resource.data.p >= 0 && request.resource.data.p < 50
+          && request.resource.data.n is int && request.resource.data.n >= 1 && request.resource.data.n <= 5
+          && request.resource.data.amount is int && request.resource.data.amount > 0 && request.resource.data.amount <= 1000000
+          && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 20
+          && request.resource.data.pname is string && request.resource.data.pname.size() <= 20
+          && request.resource.data.helperUid == '' && request.resource.data.helperName == '';
+
+        allow update: if isMember() && (
+          // klandosh to'laydi: open -> paid (o'ziga o'zi to'lay olmaydi)
+          (resource.data.status == 'open'
+            && resource.data.fromUid != request.auth.uid
+            && request.resource.data.status == 'paid'
+            && request.resource.data.helperUid == request.auth.uid
+            && request.resource.data.helperName is string && request.resource.data.helperName.size() <= 20
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'helperUid', 'helperName', 'paidAt']))
+          // so'ragan odam tovarni oladi: paid -> done (ikki marta yetkazilmasin)
+          || (resource.data.fromUid == request.auth.uid
+            && resource.data.status == 'paid'
+            && request.resource.data.status == 'done'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+        );
+
+        // so'rovni faqat egasi va faqat hali to'lanmagan bo'lsa bekor qila oladi
+        allow delete: if isMember() && resource.data.fromUid == request.auth.uid && resource.data.status == 'open';
+      }
+    }
+  }
+}

@@ -59,6 +59,14 @@ var carry_kind := "none"
 var carry_colors: Array = []
 var _carry_content: Node3D
 
+const CHAR_SCALE := 0.9   # odamlar biroz kichikroq
+var cull_offscreen := false   # true bo'lsa: ko'rinmaganda chizilmaydi va animatsiya siyrak hisoblanadi
+var _cull_t := 0.0
+var _skip_n := 0
+var _skip_dt := 0.0
+var hidden_now := false
+const CULL_DIST := 12.0
+const CULL_ANGLE := 1.48   # ~85 daraja: kamera oldidan shundan chetda bo'lsa ko'rinmaydi
 const FINGERS := ["Index", "Middle", "Ring", "Pinky"]
 const BONE_NAMES := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
 	"LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand",
@@ -70,6 +78,7 @@ const BONE_NAMES := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
 
 # ------------------------------------------------------------------ yaratish
 func setup(outfit: int) -> void:
+	scale = Vector3.ONE * CHAR_SCALE
 	var scn: PackedScene = load("res://models/man.glb")
 	var inst := scn.instantiate()
 	add_child(inst)
@@ -466,9 +475,41 @@ func carry_pop() -> void:
 		_rebuild_contents()
 
 # ------------------------------------------------------------------ asosiy animatsiya
+func _update_cull(delta: float) -> void:
+	_cull_t -= delta
+	if _cull_t > 0.0:
+		return
+	_cull_t = 0.1
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var to := (global_position + Vector3(0, 0.9, 0)) - cam.global_position
+	var d := to.length()
+	var off := d > CULL_DIST
+	if not off and d > 1.5:
+		var fwd := -cam.global_transform.basis.z
+		off = fwd.angle_to(to) > CULL_ANGLE
+	if off != hidden_now:
+		hidden_now = off
+		visible = not off
+
 func animate(delta: float, speed: float) -> void:
 	if skel == null or bones.is_empty():
 		return
+	if cull_offscreen:
+		_update_cull(delta)
+		if hidden_now:
+			# ko'rinmaganda har 3-kadrda bir marta hisoblaymiz (mantiq buzilmasligi uchun to'liq to'xtatmaymiz)
+			_skip_dt += delta
+			_skip_n += 1
+			if _skip_n < 3:
+				return
+			_skip_n = 0
+			delta = _skip_dt
+			_skip_dt = 0.0
+		else:
+			_skip_n = 0
+			_skip_dt = 0.0
 	delta = minf(delta, 0.05)
 	idle_t += delta
 	speed_now = lerpf(speed_now, speed, minf(1.0, delta * 10.0))

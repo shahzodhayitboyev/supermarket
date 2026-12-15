@@ -1,0 +1,34 @@
+FIREBASE SOZLASH (bir marta, 2 daqiqa) - loyiha: supermarket-31895
+
+Ilova Firebase SDK ishlatmaydi, REST orqali ulanadi (Godot uchun eng oson). Konsolda 3 ta narsa kerak:
+
+1) Authentication -> Sign-in method -> "Email/Password" ni YOQING (username shu orqali ishlaydi) va "Google" ni YOQING.
+2) Firestore Database -> "Create database" (Production mode, istalgan region).
+3) Firestore Database -> Rules -> shu papkadagi firestore.rules ichidagini to'liq nusxalab qo'ying -> Publish.
+
+4) Google bilan kirish uchun (faqat shu tugma uchun, username/parol bunsiz ishlaydi):
+   a) console.cloud.google.com -> APIs & Services -> Credentials -> "Web client (auto created by Google Service)" ni oching.
+   b) "Authorized redirect URIs" ga qo'shing:  http://localhost:8765
+   c) "Client secret" ni nusxalab scripts/fb_config.gd dagi GOOGLE_CLIENT_SECRET ga yozing.
+   d) Firebase -> Authentication -> Settings -> Authorized domains da "localhost" bor bo'lsin.
+
+Tayyor. Blaze ham, Storage ham shart emas.
+
+Login: username (masalan ali_01) + parol yoki email + parol. Username ichida @supermarketuz.app qo'shib saqlanadi.
+Birinchi kirish uchun internet kerak; keyin telefon eslab qoladi va oflayn ham o'ynaysiz.
+
+Ma'lumotlar tuzilishi:
+- users/{uid}  : name, level, xp, stars, score, clanId, clanName
+- clans/{KOD}  : name, ownerUid, ownerName, members[], memberCount, score
+
+Eslatma: bu o'yin uchun yetarli, lekin yulduz/level hisobi telefonda bo'lgani uchun
+"aldash"dan to'liq himoya qilmaydi (buning uchun Cloud Functions / Blaze kerak).
+
+
+KLAN YORDAMI (yangi)
+firestore.rules ga clans/{KOD}/aid qoidalari qo'shildi. Eski qoidalarni shu fayl bilan to'liq almashtirib Publish qiling,
+aks holda "Ruxsat yo'q" xatosi chiqadi. Qo'shimcha index kerak emas.
+Ma'lumotlar: clans/{KOD}/aid/{id} : fromUid, fromName, p, pname, n, amount, status(open/paid/done), helperUid, helperName, createdAt, paidAt
+Firestore bepul limiti (kuniga 50 000 o'qish): ilova har 12 soniyada tekshiradi (yordam oynasi ochiq bo'lsa 4 soniyada),
+shuning uchun klan katta bo'lsa Blaze rejasiga o'tish yoki POLL ni scripts/aid.gd da kattalashtirish mumkin.
+Eslatma: pul telefonda saqlanadi, shuning uchun bu tizim ham "aldash"dan to'liq himoya qilmaydi (Cloud Functions kerak).

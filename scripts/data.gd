@@ -27,7 +27,19 @@ const OUTFITS := [
 	{"top": Color(0.6, 0.2, 0.7), "bottom": Color(0.9, 0.9, 0.85), "shoes": Color(0.9, 0.5, 0.1), "hair": Color(0.05, 0.05, 0.05), "skin": Color(0.68, 0.5, 0.4), "glasses": false},
 	{"top": Color(0.1, 0.1, 0.1), "bottom": Color(0.45, 0.35, 0.25), "shoes": Color(0.95, 0.95, 0.95), "hair": Color(0.6, 0.25, 0.1), "skin": Color(1, 0.9, 0.85), "glasses": true},
 	{"top": Color(0.95, 0.5, 0.65), "bottom": Color(0.35, 0.4, 0.5), "shoes": Color(0.3, 0.3, 0.3), "hair": Color(0.2, 0.12, 0.05), "skin": Color(0.88, 0.72, 0.6), "glasses": false},
+	{"top": Color(0.1, 0.7, 0.75), "bottom": Color(0.2, 0.2, 0.25), "shoes": Color(0.95, 0.95, 0.95), "hair": Color(0.3, 0.15, 0.05), "skin": Color(0.82, 0.66, 0.54), "glasses": true},
+	{"top": Color(0.95, 0.55, 0.1), "bottom": Color(0.12, 0.25, 0.5), "shoes": Color(0.2, 0.2, 0.2), "hair": Color(0.08, 0.08, 0.08), "skin": Color(0.92, 0.8, 0.7), "glasses": false},
 ]
+
+# Do'kon yaxshilashlari (pulga sotib olinadi, har biri 5 darajagacha)
+const UPGRADES := [
+	{"name": "Tez yetkazish", "desc": "Buyurtma yetkazish vaqti -12% (har daraja)", "base": 50000, "max": 5},
+	{"name": "Mijozlar oqimi", "desc": "Mijozlar tezroq va ko'proq keladi", "base": 60000, "max": 5},
+	{"name": "Reklama", "desc": "Har sotuvdan +8% qo'shimcha daromad", "base": 70000, "max": 5},
+]
+
+static func upgrade_cost(i: int, lv: int) -> int:
+	return int(UPGRADES[i]["base"]) * (lv + 1) * (lv + 1)
 
 static func money(v: int) -> String:
 	var s := str(abs(v))

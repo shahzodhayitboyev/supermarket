@@ -12,7 +12,7 @@ signal host_lost
 const GAME_PORT := 24565
 const DISCOVERY_PORT := 24566
 const MAGIC := "SMKT1"
-const MAX_PLAYERS := 4
+const MAX_PLAYERS := 10
 
 var active := false          # ko'p o'yinchi rejimi yoqilgan
 var is_host := false
@@ -57,6 +57,7 @@ func save_settings() -> void:
 	var f := FileAccess.open("user://settings.json", FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"name": player_name, "vol": volume}))
+	FB.request_profile_sync()
 
 func apply_volume() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
@@ -320,6 +321,15 @@ func _srv_drop() -> void:
 func _srv_order(p: int, n: int) -> void:
 	if game != null and multiplayer.is_server():
 		game.net_order(multiplayer.get_remote_sender_id(), p, n)
+
+@rpc("authority", "reliable")
+func _cl_xp(n: int) -> void:
+	Prog.add_xp(n)
+
+@rpc("any_peer", "reliable")
+func _srv_upgrade(i: int) -> void:
+	if game != null and multiplayer.is_server():
+		game.net_upgrade(multiplayer.get_remote_sender_id(), i)
 
 @rpc("authority", "reliable")
 func _cl_toast(msg: String, col: Color, secs: float) -> void:
